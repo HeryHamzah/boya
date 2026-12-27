@@ -6,3 +6,5 @@ export 'src/models/boya_config.dart';
 export 'src/models/boya_event.dart';
 export 'src/models/boya_payload.dart';
 export 'src/redaction/boya_redaction_config.dart';
+export 'src/utils/boya_content_type.dart';
+export 'src/utils/boya_text_utils.dart';
