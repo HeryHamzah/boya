@@ -1,4 +1,6 @@
 /// Flutter in-app inspector UI and observers for Boya.
 library;
 
+export 'src/observers/boya_error_handler.dart' show BoyaErrorHandler;
+export 'src/observers/boya_route_observer.dart' show BoyaRouteObserver;
 export 'src/theme/boya_theme.dart' show BoyaColors, BoyaTheme;
