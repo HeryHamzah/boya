@@ -203,13 +203,17 @@ final class _BoyaOverlayState extends State<BoyaOverlay>
             fit: StackFit.expand,
             children: <Widget>[
               // Fixed slot keeps host State and Router intact when toggling.
-              ExcludeSemantics(
-                key: const Key('boya_host_exclude_semantics'),
+              ExcludeFocus(
+                key: const Key('boya_host_exclude_focus'),
                 excluding: isOpen,
-                child: IgnorePointer(
-                  key: const Key('boya_host_ignore_pointer'),
-                  ignoring: isOpen,
-                  child: widget.child,
+                child: ExcludeSemantics(
+                  key: const Key('boya_host_exclude_semantics'),
+                  excluding: isOpen,
+                  child: IgnorePointer(
+                    key: const Key('boya_host_ignore_pointer'),
+                    ignoring: isOpen,
+                    child: widget.child,
+                  ),
                 ),
               ),
               if (!isOpen)

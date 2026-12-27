@@ -136,6 +136,16 @@ final class _BoyaFloatingBubbleState extends State<BoyaFloatingBubble> {
                         );
                       });
                     },
+                    onPanCancel: () {
+                      if (!_isDragging) {
+                        return;
+                      }
+                      setState(() {
+                        _isDragging = false;
+                        _dragLeft = null;
+                        _dragTop = null;
+                      });
+                    },
                     onPanEnd: (_) {
                       final currentLeft = _dragLeft ?? left;
                       final currentTop = _dragTop ?? top;

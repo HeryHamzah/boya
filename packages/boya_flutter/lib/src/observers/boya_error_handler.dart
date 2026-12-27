@@ -75,11 +75,15 @@ abstract final class BoyaErrorHandler {
   static void _handleFlutterError(FlutterErrorDetails details) {
     final controller = _activeController;
     if (controller != null && controller.isEnabled) {
-      controller.recordError(
-        details.exception,
-        stackTrace: details.stack,
-        source: BoyaErrorSource.flutterError,
-      );
+      try {
+        controller.recordError(
+          details.exception,
+          stackTrace: details.stack,
+          source: BoyaErrorSource.flutterError,
+        );
+      } catch (_) {
+        // Never starve downstream crash reporters if Boya recording fails.
+      }
     }
     _previousFlutterHandler?.call(details);
   }
@@ -87,11 +91,15 @@ abstract final class BoyaErrorHandler {
   static bool _handlePlatformError(Object error, StackTrace stack) {
     final controller = _activeController;
     if (controller != null && controller.isEnabled) {
-      controller.recordError(
-        error,
-        stackTrace: stack,
-        source: BoyaErrorSource.platformDispatcher,
-      );
+      try {
+        controller.recordError(
+          error,
+          stackTrace: stack,
+          source: BoyaErrorSource.platformDispatcher,
+        );
+      } catch (_) {
+        // Never starve downstream crash reporters if Boya recording fails.
+      }
     }
     return _previousPlatformHandler?.call(error, stack) ?? false;
   }

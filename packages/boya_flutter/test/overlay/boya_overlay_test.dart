@@ -175,15 +175,19 @@ void main() {
       expect(hostKey.currentState, same(initialState));
       expect(initialState.count, 1);
 
-      // Host subtree is shielded by IgnorePointer and ExcludeSemantics.
+      // Host subtree is shielded by IgnorePointer, ExcludeSemantics, and ExcludeFocus.
       final ignorePointer = tester.widget<IgnorePointer>(
         find.byKey(const Key('boya_host_ignore_pointer')),
       );
       final excludeSemantics = tester.widget<ExcludeSemantics>(
         find.byKey(const Key('boya_host_exclude_semantics')),
       );
+      final excludeFocus = tester.widget<ExcludeFocus>(
+        find.byKey(const Key('boya_host_exclude_focus')),
+      );
       expect(ignorePointer.ignoring, isTrue);
       expect(excludeSemantics.excluding, isTrue);
+      expect(excludeFocus.excluding, isTrue);
 
       await tester.tap(find.byKey(const Key('close_boya')));
       await tester.pumpAndSettle();
@@ -267,6 +271,42 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(find.byKey(const Key('boya_unread_error_badge')), findsOneWidget);
+    });
+
+    testWidgets('cancelled drag resets bubble and snaps cleanly to edge',
+        (tester) async {
+      await tester.binding.setSurfaceSize(const Size(400, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => BoyaOverlay(
+            controller: controller,
+            child: child!,
+          ),
+          home: const Scaffold(body: Text('host')),
+        ),
+      );
+
+      final bubbleFinder = find.byKey(const Key('boya_floating_bubble'));
+      final start = tester.getCenter(bubbleFinder);
+      final gesture = await tester.startGesture(start);
+      await gesture.moveBy(const Offset(-200, -40));
+      await tester.pump();
+      await gesture.cancel();
+      await tester.pumpAndSettle();
+
+      final snappedRect = tester.getRect(bubbleFinder);
+      // Either snapped cleanly to an edge (8 or 344), never stuck mid-screen.
+      expect(
+        snappedRect.left == 8.0 || snappedRect.left == 344.0,
+        isTrue,
+        reason: 'bubble left=${snappedRect.left} must snap to an edge',
+      );
+      final opacity = tester.widget<Opacity>(
+        find.ancestor(of: bubbleFinder, matching: find.byType(Opacity)).first,
+      );
+      expect(opacity.opacity, 0.85);
     });
 
     testWidgets('applies host brightness unless themeMode overrides',

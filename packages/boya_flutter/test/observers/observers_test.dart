@@ -6,6 +6,11 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+final class _ThrowingErrorObject {
+  @override
+  String toString() => throw StateError('broken toString');
+}
+
 final class _TestPageRoute extends PageRoute<void> {
   _TestPageRoute({required super.settings});
 
@@ -386,6 +391,29 @@ void main() {
       BoyaErrorHandler.detach();
       expect(FlutterError.onError, same(sdkFlutter));
       expect(PlatformDispatcher.instance.onError, same(priorPlatform));
+    });
+
+    test('chains previous handlers even when recording throws', () {
+      var priorFlutterCalled = false;
+      var priorPlatformCalled = false;
+      FlutterError.onError = (_) => priorFlutterCalled = true;
+      PlatformDispatcher.instance.onError = (_, __) {
+        priorPlatformCalled = true;
+        return true;
+      };
+
+      BoyaErrorHandler.install(controller);
+      FlutterError.onError!(
+        FlutterErrorDetails(exception: _ThrowingErrorObject()),
+      );
+      final handled = PlatformDispatcher.instance.onError!(
+        _ThrowingErrorObject(),
+        StackTrace.current,
+      );
+
+      expect(priorFlutterCalled, isTrue);
+      expect(priorPlatformCalled, isTrue);
+      expect(handled, isTrue);
     });
 
     test('install with disabled controller does not wrap handlers', () {
