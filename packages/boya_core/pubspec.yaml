@@ -1,0 +1,20 @@
+name: boya_core
+description: Pure Dart core engine for Boya with sealed event schemas, hybrid ring-buffer storage, pre-storage redaction, and compute offload.
+version: 0.1.0
+resolution: workspace
+repository: https://github.com/HeryHamzah/boya
+issue_tracker: https://github.com/HeryHamzah/boya/issues
+homepage: https://github.com/HeryHamzah/boya/tree/main/packages/boya_core
+topics:
+  - debugging
+  - logging
+  - http-inspector
+  - redaction
+  - dart
+
+environment:
+  sdk: ^3.6.0
+
+dev_dependencies:
+  lints: ^5.1.1
+  test: ^1.25.8
