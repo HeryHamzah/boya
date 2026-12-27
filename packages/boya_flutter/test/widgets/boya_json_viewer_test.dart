@@ -7,6 +7,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+final class _ToJsonSpy {
+  _ToJsonSpy(this.onToJson);
+
+  final VoidCallback onToJson;
+
+  Map<String, dynamic> toJson() {
+    onToJson();
+    return const <String, dynamic>{'ok': true};
+  }
+}
+
 Widget _wrapViewer(BoyaPayload? payload) {
   return MaterialApp(
     theme: BoyaTheme.dark(),
@@ -224,6 +235,71 @@ void main() {
         find.byKey(const Key('boya_json_copy_node_\$.items[599]')),
         findsNothing,
       );
+    });
+
+    testWidgets(
+        'skips eager jsonEncode on large Map payloads during initial build',
+        (tester) async {
+      var encodeCalls = 0;
+      final spy = _ToJsonSpy(() => encodeCalls++);
+      final data = <String, dynamic>{
+        'nested': <String, dynamic>{'spy': spy},
+      };
+
+      await tester.pumpWidget(
+        _wrapViewer(
+          BoyaPayload.captured(
+            data: data,
+            capturedByteLength: 64 * 1024,
+            originalByteLength: 64 * 1024,
+            contentType: 'application/json',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('{ 1 keys }'), findsNWidgets(2));
+      expect(encodeCalls, 0);
+    });
+
+    testWidgets(
+        'escapes dotted and bracketed keys so sibling paths do not collide',
+        (tester) async {
+      final raw = jsonEncode(<String, dynamic>{
+        'a.b': 1,
+        'a': <String, dynamic>{'b': 2},
+        'c[0]': 3,
+        'c': <int>[4],
+      });
+
+      await tester.pumpWidget(
+        _wrapViewer(
+          BoyaPayload.captured(
+            data: raw,
+            capturedByteLength: raw.length,
+            originalByteLength: raw.length,
+            contentType: 'application/json',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Expand nested 'a' object and 'c' list so both dotted/bracketed pairs are visible.
+      await tester.tap(find.textContaining('{ 1 keys }'));
+      await tester.tap(find.textContaining('[ 1 items ]'));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(
+          find.byKey(const Key('boya_json_copy_node_\$.a~1b')), findsOneWidget);
+      expect(
+          find.byKey(const Key('boya_json_copy_node_\$.a.b')), findsOneWidget);
+      expect(
+        find.byKey(const Key('boya_json_copy_node_\$.c~20~3')),
+        findsOneWidget,
+      );
+      expect(
+          find.byKey(const Key('boya_json_copy_node_\$.c[0]')), findsOneWidget);
     });
   });
 }

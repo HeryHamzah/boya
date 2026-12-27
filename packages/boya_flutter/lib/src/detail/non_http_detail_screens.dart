@@ -97,13 +97,18 @@ final class ErrorDetailView extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 8),
-            SelectionArea(
-              child: Text(
-                event.error,
-                style: BoyaTheme.monoStyle(
-                  context,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 160),
+              child: SelectionArea(
+                child: SingleChildScrollView(
+                  child: Text(
+                    event.error,
+                    style: BoyaTheme.monoStyle(
+                      context,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 ),
               ),
             ),

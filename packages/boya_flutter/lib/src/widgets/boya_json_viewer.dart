@@ -29,6 +29,22 @@ Object? _tryDecodeJsonContainer(String input) {
   return null;
 }
 
+String _safeJsonEncode(Object? value) {
+  try {
+    return jsonEncode(value);
+  } catch (_) {
+    return value.toString();
+  }
+}
+
+String _escapePathSegment(String key) {
+  return key
+      .replaceAll('~', '~0')
+      .replaceAll('.', '~1')
+      .replaceAll('[', '~2')
+      .replaceAll(']', '~3');
+}
+
 /// Collapsible, lazy-rendered JSON tree and raw text viewer for HTTP bodies.
 ///
 /// Uses [ListView.builder] over only currently expanded nodes so large payloads
@@ -56,8 +72,9 @@ final class BoyaJsonViewer extends StatefulWidget {
 final class _BoyaJsonViewerState extends State<BoyaJsonViewer> {
   final Set<String> _expandedPaths = <String>{r'$'};
   Object? _parsedRoot;
-  String _rawText = '';
+  String? _rawText;
   String? _prettyText;
+  bool _isLargeStructured = false;
   bool _isParsing = false;
   bool _isFormattingRaw = false;
   bool _showRaw = false;
@@ -85,7 +102,8 @@ final class _BoyaJsonViewerState extends State<BoyaJsonViewer> {
     final generation = ++_generation;
     _parsedRoot = null;
     _prettyText = null;
-    _rawText = '';
+    _rawText = null;
+    _isLargeStructured = false;
     _isParsing = false;
     _isFormattingRaw = false;
     _showRaw = false;
@@ -104,19 +122,18 @@ final class _BoyaJsonViewerState extends State<BoyaJsonViewer> {
 
     if (data is Map<dynamic, dynamic> || data is List<dynamic>) {
       _parsedRoot = data;
-      try {
-        _rawText = jsonEncode(data);
-      } catch (_) {
-        _rawText = data.toString();
-      }
+      final byteHint = payload.originalByteLength ?? payload.capturedByteLength;
+      _isLargeStructured = byteHint > widget.isolateThresholdBytes;
+      // Encode lazily on Raw toggle or Copy All to avoid main-thread stalls.
       return;
     }
 
     final text = data is String ? data : data.toString();
     _rawText = text;
     final byteLength = utf8ByteLength(text);
+    _isLargeStructured = byteLength > widget.isolateThresholdBytes;
 
-    if (byteLength <= widget.isolateThresholdBytes) {
+    if (!_isLargeStructured) {
       final decoded = _tryDecodeJsonContainer(text);
       if (decoded != null) {
         _parsedRoot = decoded;
@@ -154,9 +171,13 @@ final class _BoyaJsonViewerState extends State<BoyaJsonViewer> {
       return;
     }
     final generation = _generation;
-    if (utf8ByteLength(_rawText) <= widget.isolateThresholdBytes) {
+    if (!_isLargeStructured) {
       setState(() {
-        _prettyText = const JsonEncoder.withIndent('  ').convert(parsed);
+        try {
+          _prettyText = const JsonEncoder.withIndent('  ').convert(parsed);
+        } catch (_) {
+          _prettyText = parsed.toString();
+        }
       });
       return;
     }
@@ -169,6 +190,27 @@ final class _BoyaJsonViewerState extends State<BoyaJsonViewer> {
       _isFormattingRaw = false;
       _prettyText = formatted;
     });
+  }
+
+  Future<void> _copyAll() async {
+    final cached = _rawText;
+    final String text;
+    if (cached != null) {
+      text = cached;
+    } else if (_parsedRoot != null) {
+      if (_isLargeStructured) {
+        text = await BoyaCompute.run<Object?, String>(
+          _safeJsonEncode,
+          _parsedRoot,
+        );
+      } else {
+        text = _safeJsonEncode(_parsedRoot);
+      }
+      _rawText = text;
+    } else {
+      text = '';
+    }
+    await _copyText(text, 'Body');
   }
 
   void _toggleExpand(String path) {
@@ -223,7 +265,12 @@ final class _BoyaJsonViewerState extends State<BoyaJsonViewer> {
         if (isExpanded) {
           for (final entry in value.entries) {
             final childKey = entry.key.toString();
-            visit('$path.$childKey', childKey, entry.value, depth + 1);
+            visit(
+              '$path.${_escapePathSegment(childKey)}',
+              childKey,
+              entry.value,
+              depth + 1,
+            );
           }
         }
         return;
@@ -382,7 +429,7 @@ final class _BoyaJsonViewerState extends State<BoyaJsonViewer> {
               minimumSize: Size.zero,
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
-            onPressed: () => unawaited(_copyText(_rawText, 'Body')),
+            onPressed: () => unawaited(_copyAll()),
             icon: const Icon(Icons.copy_all, size: 14),
             label: const Text('Copy All', style: TextStyle(fontSize: 11)),
           ),
@@ -411,7 +458,7 @@ final class _BoyaJsonViewerState extends State<BoyaJsonViewer> {
   }
 
   Widget _buildRawView(BuildContext context) {
-    final displayText = _prettyText ?? _rawText;
+    final displayText = _prettyText ?? _rawText ?? '';
     return SelectionArea(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(8),

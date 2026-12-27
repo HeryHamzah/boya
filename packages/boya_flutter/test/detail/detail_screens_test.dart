@@ -214,6 +214,34 @@ void main() {
     });
 
     testWidgets(
+        'ErrorDetailView scrolls verbose multi-line error without overflow',
+        (tester) async {
+      await tester.binding.setSurfaceSize(const Size(400, 600));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final verboseError = List<String>.generate(
+        200,
+        (i) => 'Verbose error line $i: something went wrong',
+      ).join('\n');
+      final event = ErrorBoyaEvent(
+        id: 'err-large',
+        sequenceNumber: 6,
+        timestampUtc: DateTime.utc(2026, 12, 27, 12, 0, 5),
+        level: BoyaEventLevel.error,
+        error: verboseError,
+        stackTrace: '#0 main (file.dart:42)',
+        source: BoyaErrorSource.flutterError,
+      );
+
+      await tester.pumpWidget(_wrapDetail(event));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Stack Trace'), findsOneWidget);
+      expect(find.textContaining('#0 main (file.dart:42)'), findsOneWidget);
+    });
+
+    testWidgets(
         'StateDetailView renders targetName, eventName, and side-by-side states at >=720dp',
         (tester) async {
       await tester.binding.setSurfaceSize(const Size(900, 600));
