@@ -13,7 +13,7 @@ Sebelum menulis kode, **wajib baca** dokumen referensi berikut sesuai konteks ta
 ## 1. Lingkungan & Arsitektur Monorepo
 
 * **SDK Minimum:** Dart `>=3.6.0 <4.0.0`, Flutter `>=3.27.0`.
-* **Manajemen Monorepo:** Gunakan **Dart Pub Workspaces** (native `workspace:` di `pubspec.yaml` root) dan **Melos** (`melos.yaml`) untuk orkestrasi skrip lintas package.
+* **Manajemen Monorepo:** Gunakan **Dart Pub Workspaces** (native `workspace:` di `pubspec.yaml` root) dan **Melos `8.x`** (blok `melos:` di `pubspec.yaml` root, tanpa `melos.yaml`; root `sdk: ^3.9.0`, sementara 4 package rilis tetap `sdk: ^3.6.0`) untuk orkestrasi skrip lintas package.
 * **Scope MVP (`v0.1.0`):** Hanya kerjakan 4 package utama dan 1 aplikasi demo:
   1. `packages/boya_core`
   2. `packages/boya_flutter`
@@ -104,10 +104,10 @@ Untuk verifikasi akhir sebelum rilis package (atau saat diminta audit `pub.dev`)
 
 ```bash
 # Simulasi skor pub.dev secara lokal pada masing-masing package
-pana packages/boya_core
-pana packages/boya_flutter
-pana packages/boya_dio
-pana packages/boya_bloc
+pana --project-root . --exit-code-threshold 0 packages/boya_core
+pana --project-root . --exit-code-threshold 0 packages/boya_flutter
+pana --project-root . --exit-code-threshold 0 packages/boya_dio
+pana --project-root . --exit-code-threshold 0 packages/boya_bloc
 ```
 
 ---

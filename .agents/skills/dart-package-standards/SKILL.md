@@ -85,7 +85,7 @@ dart test packages/<package_name>   # atau `flutter test` untuk package Flutter
 cd packages/<package_name> && dart pub publish --dry-run
 
 # 5. Audit skor pub points secara lokal dengan pana
-pana --no-warning packages/<package_name>
+pana --project-root . --exit-code-threshold 0 packages/<package_name>
 ```
 
 ### Kriteria Lulus Audit `pana`

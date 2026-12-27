@@ -62,7 +62,7 @@ Struktur layout dari atas ke bawah:
 
 1. **Top App Bar (Compact, `48dp`):**
    * Judul `Boya` + indikator jumlah event (misal `142/500`).
-   * Aksi cepat: **Search Toggle**, **Export Bug Report**, **Clear All** (dengan dialog konfirmasi singkat), dan **Close (`X`)**.
+   * Aksi cepat: **Search Toggle**, **Copy Summary** (via `Clipboard.setData`; *OS Share Sheet* / *Bug Report Bundle* ditunda ke `v0.2.0`), **Clear All** (dengan dialog konfirmasi singkat), dan **Close (`X`)**.
 2. **Search & Filter Bar (Sticky):**
    * *Search field* inline (muncul saat toggle aktif) dengan *debounce* `150ms`.
    * *Horizontal Filter Chips* yang bisa di-scroll: `All`, `HTTP`, `Error`, `State`, `Route`, `Log`. Chip aktif memiliki latar belakang kontras dengan jumlah item di dalamnya.
@@ -79,7 +79,7 @@ Struktur layout dari atas ke bawah:
   * Badge `METHOD` + `Status Code` + `Duration` + `Payload Size`.
   * URL lengkap dalam teks *selectable monospace* (maksimal 2 baris, tap untuk expand/copy).
 * **Quick Action Bar:**
-  * Tombol kompak: **Copy cURL**, **Copy URL**, **Share**.
+  * Tombol kompak: **Copy cURL**, **Copy URL**, **Copy Summary** (via `Clipboard.setData`).
   * Perilaku **Copy cURL** (selalu dari event teredaksi): jika `requestBody` berstatus `pending`, `skippedBinary`, atau `failed`, **jangan** sertakan flag `-d` palsu (sisipkan komentar `# NOTE: ...` dan tampilkan snackbar peringatan untuk `pending`); jika `isTruncated == true`, sisipkan komentar `# WARNING: ...` di atas perintah sebelum potongan body.
 * **Tab Bar (3 Tab):**
   1. **`Overview`:** Metadata lengkap (URL, Method, Status, Waktu mulai/selesai, Durasi, Ukuran Request/Response, Error Message jika gagal).

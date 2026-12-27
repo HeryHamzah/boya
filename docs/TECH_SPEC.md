@@ -27,8 +27,7 @@ Boya menggunakan **Dart Pub Workspaces** (fitur native Dart 3.6+) yang dipadukan
 
 ```text
 boya/
-├── pubspec.yaml                  # Root workspace manifest
-├── melos.yaml                    # Melos scripts (test, analyze, publish)
+├── pubspec.yaml                  # Root workspace manifest + melos: scripts (format, test, analyze)
 ├── analysis_options.yaml         # Shared strict lint rules
 ├── packages/
 │   ├── boya_core/                # Pure Dart: models, storage, redaction, controller
@@ -264,7 +263,7 @@ Untuk menghindari konflik dengan `Navigator` 1.0 maupun `go_router` (termasuk *n
 2. **HTTP Detail Screen:**
    * Tab `Overview`, `Request` (*Query Parameters* menampilkan `[REDACTED]` hasil decode dari `url.queryParametersAll`), `Response`.
    * *Collapsible JSON Tree Viewer* dengan tombol *Copy Node* dan *Copy All*, serta tampilan eksplisit untuk `BoyaBodyStatus` (`pending`: *"Redacting payload..."*, `skippedBinary`: MIME + `Content-Length` tanpa *image preview* di MVP, `failed`: pesan ringkas, `isTruncated`: banner peringatan `1 MiB`).
-   * Tombol aksi cepat: **Copy as cURL** (selalu dari event teredaksi; tanpa flag `-d` palsu dan disertai komentar `# NOTE: ...` untuk `skippedBinary`/`pending`/`failed`, plus snackbar peringatan saat `pending` dan `# WARNING: ...` di atas payload terpotong) dan **Share Summary**.
+   * Tombol aksi cepat: **Copy as cURL** (selalu dari event teredaksi; tanpa flag `-d` palsu dan disertai komentar `# NOTE: ...` untuk `skippedBinary`/`pending`/`failed`, plus snackbar peringatan saat `pending` dan `# WARNING: ...` di atas payload terpotong) dan **Copy Summary** (via `Clipboard.setData` di MVP `v0.1.0`; *OS Share Sheet* / *Bug Report Bundle* ditunda ke `v0.2.0`).
 3. **Built-in `BoyaRouteObserver`:**
    * Turunan `NavigatorObserver` standar Flutter dengan parameter opsional `navigatorScope` (`String?`) dan `trackPopupRoutes` (default `true`, mencatat `PageRoute` & `PopupRoute` dengan `BoyaRouteType`).
    * **Satu instance per `Navigator`:** untuk `go_router` dengan `ShellRoute` / `StatefulShellRoute`, pasang instance `BoyaRouteObserver` terpisah pada root `GoRouter` maupun tiap shell/branch (Flutter melarang satu instance `NavigatorObserver` dipasang ke lebih dari satu `Navigator`).
