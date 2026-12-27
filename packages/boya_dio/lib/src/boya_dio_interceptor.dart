@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:boya_core/boya_core.dart';
 import 'package:dio/dio.dart';
@@ -6,6 +8,36 @@ import 'package:dio/dio.dart';
 import 'boya_dio_normalizer.dart';
 
 const String _extraEventIdKey = '_boya_id';
+
+final class _DecodeBytesRequest {
+  const _DecodeBytesRequest({
+    required this.bytes,
+    required this.contentType,
+    required this.redactionConfig,
+    required this.maxBodyBytes,
+    required this.jsonCeilingBytes,
+  });
+
+  final Uint8List bytes;
+  final String? contentType;
+  final BoyaRedactionConfig redactionConfig;
+  final int maxBodyBytes;
+  final int jsonCeilingBytes;
+}
+
+String _decodeUtf8Bytes(Uint8List bytes) {
+  return utf8.decode(bytes, allowMalformed: true);
+}
+
+BoyaPayload _decodeAndProcessBytes(_DecodeBytesRequest request) {
+  final decoded = utf8.decode(request.bytes, allowMalformed: true);
+  return BoyaRedactor(request.redactionConfig).redactBody(
+    decoded,
+    contentType: request.contentType,
+    maxBodyBytes: request.maxBodyBytes,
+    jsonCeilingBytes: request.jsonCeilingBytes,
+  );
+}
 
 /// Signature used internally to process large sendable payloads asynchronously.
 typedef BoyaBodyProcessor = Future<BoyaPayload> Function({
@@ -79,6 +111,7 @@ final class BoyaDioInterceptor extends Interceptor {
       isolateThresholdBytes: config.isolateThresholdBytes,
       maxBodyBytes: config.maxBodyBytes,
       jsonCeilingBytes: config.maxJsonParseCeilingBytes,
+      maxErrorReasonBytes: config.maxNonHttpTextBytes,
     );
 
     final BoyaPayload? requestBody;
@@ -194,6 +227,7 @@ final class BoyaDioInterceptor extends Interceptor {
         isolateThresholdBytes: config.isolateThresholdBytes,
         maxBodyBytes: config.maxBodyBytes,
         jsonCeilingBytes: config.maxJsonParseCeilingBytes,
+        maxErrorReasonBytes: config.maxNonHttpTextBytes,
       );
       switch (normalized) {
         case NormalizedImmediate(:final payload):
@@ -285,19 +319,47 @@ final class BoyaDioInterceptor extends Interceptor {
     required NormalizedPendingCompute pending,
     required bool isRequest,
   }) async {
+    final config = controller.config;
     BoyaPayload resolved;
     try {
-      final config = controller.config;
-      resolved = await _processBody(
-        rawBody: pending.sendableData,
-        contentType: pending.contentType,
-        redactionConfig: config.redaction,
-        maxBodyBytes: config.maxBodyBytes,
-        jsonCeilingBytes: config.maxJsonParseCeilingBytes,
-      );
+      final rawBody = pending.sendableData;
+      if (pending.decodeBytesAsUtf8 && rawBody is Uint8List) {
+        if (identical(_processBody, BoyaCompute.processBody)) {
+          resolved = await BoyaCompute.run(
+            _decodeAndProcessBytes,
+            _DecodeBytesRequest(
+              bytes: rawBody,
+              contentType: pending.contentType,
+              redactionConfig: config.redaction,
+              maxBodyBytes: config.maxBodyBytes,
+              jsonCeilingBytes: config.maxJsonParseCeilingBytes,
+            ),
+          );
+        } else {
+          final decoded = await BoyaCompute.run(_decodeUtf8Bytes, rawBody);
+          resolved = await _processBody(
+            rawBody: decoded,
+            contentType: pending.contentType,
+            redactionConfig: config.redaction,
+            maxBodyBytes: config.maxBodyBytes,
+            jsonCeilingBytes: config.maxJsonParseCeilingBytes,
+          );
+        }
+      } else {
+        resolved = await _processBody(
+          rawBody: rawBody,
+          contentType: pending.contentType,
+          redactionConfig: config.redaction,
+          maxBodyBytes: config.maxBodyBytes,
+          jsonCeilingBytes: config.maxJsonParseCeilingBytes,
+        );
+      }
     } on Object catch (error) {
       resolved = BoyaPayload.failed(
-        errorReason: error.toString(),
+        errorReason: controller.redactor.redactText(
+          error.toString(),
+          maxBytes: config.maxNonHttpTextBytes,
+        ),
         contentType: pending.contentType,
         originalByteLength: pending.originalByteLength,
       );

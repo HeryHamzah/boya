@@ -25,6 +25,7 @@ final class NormalizedPendingCompute extends NormalizedBodyResult {
     required this.sendableData,
     required this.contentType,
     required this.originalByteLength,
+    this.decodeBytesAsUtf8 = false,
   });
 
   /// Normalized primitive, `String`, `Uint8List`, `List`, or `Map` data.
@@ -35,6 +36,9 @@ final class NormalizedPendingCompute extends NormalizedBodyResult {
 
   /// Original byte length when already known without scanning the full payload.
   final int? originalByteLength;
+
+  /// Whether [sendableData] is raw UTF-8 bytes to decode off the main thread.
+  final bool decodeBytesAsUtf8;
 }
 
 final class _NormalizationException implements Exception {
@@ -55,6 +59,7 @@ final class BoyaDioNormalizer {
     required int isolateThresholdBytes,
     required int maxBodyBytes,
     required int jsonCeilingBytes,
+    int maxErrorReasonBytes = BoyaConstants.maxNonHttpTextBytes,
   }) {
     final contentType =
         _extractHeaderValue(options.headers, Headers.contentTypeHeader) ??
@@ -113,11 +118,9 @@ final class BoyaDioNormalizer {
           ),
         );
       }
-      final decoded = utf8.decode(data, allowMalformed: true);
-      return _finalizeString(
-        decoded,
+      return _finalizeTextBytes(
+        data,
         contentType: contentType,
-        knownOriginalByteLength: data.length,
         redactor: redactor,
         isolateThresholdBytes: isolateThresholdBytes,
         maxBodyBytes: maxBodyBytes,
@@ -133,6 +136,7 @@ final class BoyaDioNormalizer {
       isolateThresholdBytes: isolateThresholdBytes,
       maxBodyBytes: maxBodyBytes,
       jsonCeilingBytes: jsonCeilingBytes,
+      maxErrorReasonBytes: maxErrorReasonBytes,
     );
   }
 
@@ -145,10 +149,13 @@ final class BoyaDioNormalizer {
     required int isolateThresholdBytes,
     required int maxBodyBytes,
     required int jsonCeilingBytes,
+    int maxErrorReasonBytes = BoyaConstants.maxNonHttpTextBytes,
   }) {
-    final contentType = headers.value(Headers.contentTypeHeader);
-    final contentLength =
-        int.tryParse(headers.value(Headers.contentLengthHeader) ?? '');
+    final contentType =
+        _extractHeaderValue(headers.map, Headers.contentTypeHeader);
+    final contentLength = int.tryParse(
+      _extractHeaderValue(headers.map, Headers.contentLengthHeader) ?? '',
+    );
 
     if (responseType == ResponseType.stream || data is Stream) {
       return NormalizedImmediate(
@@ -180,11 +187,9 @@ final class BoyaDioNormalizer {
         );
       }
       if (data is List<int>) {
-        final decoded = utf8.decode(data, allowMalformed: true);
-        return _finalizeString(
-          decoded,
+        return _finalizeTextBytes(
+          data,
           contentType: contentType,
-          knownOriginalByteLength: data.length,
           redactor: redactor,
           isolateThresholdBytes: isolateThresholdBytes,
           maxBodyBytes: maxBodyBytes,
@@ -199,6 +204,7 @@ final class BoyaDioNormalizer {
         isolateThresholdBytes: isolateThresholdBytes,
         maxBodyBytes: maxBodyBytes,
         jsonCeilingBytes: jsonCeilingBytes,
+        maxErrorReasonBytes: maxErrorReasonBytes,
       );
     }
 
@@ -220,11 +226,9 @@ final class BoyaDioNormalizer {
           ),
         );
       }
-      final decoded = utf8.decode(data, allowMalformed: true);
-      return _finalizeString(
-        decoded,
+      return _finalizeTextBytes(
+        data,
         contentType: contentType,
-        knownOriginalByteLength: data.length,
         redactor: redactor,
         isolateThresholdBytes: isolateThresholdBytes,
         maxBodyBytes: maxBodyBytes,
@@ -240,6 +244,7 @@ final class BoyaDioNormalizer {
       isolateThresholdBytes: isolateThresholdBytes,
       maxBodyBytes: maxBodyBytes,
       jsonCeilingBytes: jsonCeilingBytes,
+      maxErrorReasonBytes: maxErrorReasonBytes,
     );
   }
 
@@ -251,6 +256,41 @@ final class BoyaDioNormalizer {
     required int isolateThresholdBytes,
     required int maxBodyBytes,
   }) {
+    final rawFields = <String, dynamic>{};
+    for (final entry in formData.fields) {
+      final existing = rawFields[entry.key];
+      if (existing == null) {
+        rawFields[entry.key] = entry.value;
+      } else if (existing is List<String>) {
+        existing.add(entry.value);
+      } else {
+        rawFields[entry.key] = <String>[existing as String, entry.value];
+      }
+    }
+
+    final files = <Map<String, dynamic>>[
+      for (final entry in formData.files)
+        <String, dynamic>{
+          'field': entry.key,
+          'filename': entry.value.filename,
+          'contentType': entry.value.contentType?.toString(),
+          'length': entry.value.length,
+        },
+    ];
+
+    final rawMetadata = <String, dynamic>{
+      'fields': rawFields,
+      'files': files,
+    };
+
+    if (_exceedsThreshold(rawMetadata, isolateThresholdBytes)) {
+      return NormalizedPendingCompute(
+        sendableData: rawMetadata,
+        contentType: contentType,
+        originalByteLength: contentLength,
+      );
+    }
+
     final redactedFields = <String, dynamic>{};
     for (final entry in formData.fields) {
       final single = redactor.redactFormDataFields({entry.key: entry.value});
@@ -265,28 +305,10 @@ final class BoyaDioNormalizer {
       }
     }
 
-    final files = <Map<String, dynamic>>[
-      for (final entry in formData.files)
-        <String, dynamic>{
-          'field': entry.key,
-          'filename': entry.value.filename,
-          'contentType': entry.value.contentType?.toString(),
-          'length': entry.value.length,
-        },
-    ];
-
     final metadata = <String, dynamic>{
       'fields': redactedFields,
       'files': files,
     };
-
-    if (_exceedsThreshold(metadata, isolateThresholdBytes)) {
-      return NormalizedPendingCompute(
-        sendableData: metadata,
-        contentType: contentType,
-        originalByteLength: contentLength,
-      );
-    }
 
     final encoded = jsonEncode(metadata);
     final originalBytes = utf8ByteLength(encoded);
@@ -322,6 +344,7 @@ final class BoyaDioNormalizer {
     required int isolateThresholdBytes,
     required int maxBodyBytes,
     required int jsonCeilingBytes,
+    required int maxErrorReasonBytes,
   }) {
     if (data is String) {
       return _finalizeString(
@@ -345,7 +368,10 @@ final class BoyaDioNormalizer {
     } on _NormalizationException catch (error) {
       return NormalizedImmediate(
         BoyaPayload.failed(
-          errorReason: error.reason,
+          errorReason: redactor.redactText(
+            error.reason,
+            maxBytes: maxErrorReasonBytes,
+          ),
           contentType: contentType,
           originalByteLength: contentLength,
         ),
@@ -361,11 +387,9 @@ final class BoyaDioNormalizer {
           ),
         );
       }
-      final decoded = utf8.decode(normalized, allowMalformed: true);
-      return _finalizeString(
-        decoded,
+      return _finalizeTextBytes(
+        normalized,
         contentType: contentType,
-        knownOriginalByteLength: normalized.length,
         redactor: redactor,
         isolateThresholdBytes: isolateThresholdBytes,
         maxBodyBytes: maxBodyBytes,
@@ -401,6 +425,35 @@ final class BoyaDioNormalizer {
         maxBodyBytes: maxBodyBytes,
         jsonCeilingBytes: jsonCeilingBytes,
       ),
+    );
+  }
+
+  static NormalizedBodyResult _finalizeTextBytes(
+    List<int> bytes, {
+    required String? contentType,
+    required BoyaRedactor redactor,
+    required int isolateThresholdBytes,
+    required int maxBodyBytes,
+    required int jsonCeilingBytes,
+  }) {
+    if (bytes.length > isolateThresholdBytes) {
+      return NormalizedPendingCompute(
+        sendableData: bytes is Uint8List ? bytes : Uint8List.fromList(bytes),
+        contentType: contentType,
+        originalByteLength: bytes.length,
+        decodeBytesAsUtf8: true,
+      );
+    }
+
+    final decoded = utf8.decode(bytes, allowMalformed: true);
+    return _finalizeString(
+      decoded,
+      contentType: contentType,
+      knownOriginalByteLength: bytes.length,
+      redactor: redactor,
+      isolateThresholdBytes: isolateThresholdBytes,
+      maxBodyBytes: maxBodyBytes,
+      jsonCeilingBytes: jsonCeilingBytes,
     );
   }
 

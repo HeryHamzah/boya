@@ -505,6 +505,102 @@ void main() {
     expect(errFinal.responseBody?.errorReason, contains('isolate crash'));
   });
 
+  test('redacts and caps errorReason when async compute throws sensitive error',
+      () async {
+    final controller = BoyaController.create(
+      config: const BoyaConfig(enabled: true, maxNonHttpTextBytes: 128),
+    );
+    final failingCompleter = Completer<BoyaPayload>();
+    final interceptor = createBoyaDioInterceptorForTesting(
+      controller: controller,
+      processBody: ({
+        required Object? rawBody,
+        String? contentType,
+        required BoyaRedactionConfig redactionConfig,
+        required int maxBodyBytes,
+        required int jsonCeilingBytes,
+      }) =>
+          failingCompleter.future,
+    );
+
+    final options = RequestOptions(
+      baseUrl: 'https://api.example.com',
+      path: '/big-fail',
+      method: 'POST',
+      data: 'x' * (BoyaConstants.isolateThresholdBytes + 1024),
+    );
+    interceptor.onRequest(options, _CapturingRequestHandler());
+
+    failingCompleter.completeError(
+      StateError('boom password=secret-pass ${'a' * 500}'),
+    );
+    await Future<void>.delayed(Duration.zero);
+    await Future<void>.delayed(Duration.zero);
+
+    final event = controller.storage
+        .getById(options.extra['_boya_id'] as String) as HttpBoyaEvent;
+    expect(event.requestBody?.status, BoyaBodyStatus.failed);
+    expect(event.requestBody?.errorReason, isNot(contains('secret-pass')));
+    expect(
+        event.requestBody?.errorReason, contains(BoyaConstants.redactedValue));
+    expect(
+      utf8ByteLength(event.requestBody!.errorReason!),
+      lessThanOrEqualTo(128),
+    );
+  });
+
+  test('decodes and redacts large ResponseType.bytes JSON off main thread',
+      () async {
+    final controller = BoyaController.create(
+      config: const BoyaConfig(enabled: true),
+    );
+    final interceptor = BoyaDioInterceptor(controller: controller);
+    final largeJsonBytes = utf8.encode(
+      jsonEncode({
+        'access_token': 'bytes-secret-token',
+        'pad': 'p' * (BoyaConstants.isolateThresholdBytes + 2048),
+      }),
+    );
+
+    final options = RequestOptions(
+      baseUrl: 'https://api.example.com',
+      path: '/bytes-large',
+      responseType: ResponseType.bytes,
+    );
+    interceptor.onRequest(options, _CapturingRequestHandler());
+    interceptor.onResponse(
+      Response<dynamic>(
+        requestOptions: options,
+        statusCode: 200,
+        data: largeJsonBytes,
+        headers: Headers.fromMap({
+          Headers.contentTypeHeader: ['application/json; charset=utf-8'],
+        }),
+      ),
+      _CapturingResponseHandler(),
+    );
+
+    final shell = controller.storage
+        .getById(options.extra['_boya_id'] as String) as HttpBoyaEvent;
+    expect(shell.isCompleted, isTrue);
+    expect(shell.responseBody?.status, BoyaBodyStatus.pending);
+
+    // Wait for isolate compute to complete.
+    HttpBoyaEvent resolved = shell;
+    for (var i = 0;
+        i < 100 && resolved.responseBody?.status == BoyaBodyStatus.pending;
+        i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      resolved = controller.storage.getById(options.extra['_boya_id'] as String)
+          as HttpBoyaEvent;
+    }
+
+    expect(resolved.responseBody?.status, BoyaBodyStatus.captured);
+    final data = resolved.responseBody!.data as Map<String, dynamic>;
+    expect(data['access_token'], BoyaConstants.redactedValue);
+    expect(resolved.responseBody!.originalByteLength, largeJsonBytes.length);
+  });
+
   test('bypasses ResponseType.stream and image/png without reading streams',
       () async {
     final controller = BoyaController.create(

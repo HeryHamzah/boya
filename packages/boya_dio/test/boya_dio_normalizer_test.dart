@@ -516,8 +516,121 @@ void main() {
       );
       expect(bytesResult, isA<NormalizedPendingCompute>());
       final pendingBytes = bytesResult as NormalizedPendingCompute;
-      expect(pendingBytes.sendableData, isA<String>());
+      expect(pendingBytes.sendableData, isA<Uint8List>());
+      expect(pendingBytes.decodeBytesAsUtf8, isTrue);
       expect(pendingBytes.originalByteLength, largeBytes.length);
     });
+
+    test('handles duplicate and empty response Content-Type/Length headers',
+        () {
+      final duplicateResult = BoyaDioNormalizer.normalizeResponseBody(
+        data: '{"secret":"pw"}',
+        responseType: ResponseType.json,
+        headers: Headers.fromMap({
+          Headers.contentTypeHeader: ['application/json', 'text/plain'],
+          Headers.contentLengthHeader: ['15', '15'],
+        }),
+        redactor: redactor,
+        isolateThresholdBytes: threshold,
+        maxBodyBytes: maxBody,
+        jsonCeilingBytes: jsonCeiling,
+      );
+      final dupPayload = (duplicateResult as NormalizedImmediate).payload;
+      expect(dupPayload.status, BoyaBodyStatus.captured);
+      expect(dupPayload.contentType, 'application/json');
+      expect(dupPayload.data, {'secret': BoyaConstants.redactedValue});
+
+      final emptyListResult = BoyaDioNormalizer.normalizeResponseBody(
+        data: '{"ok":true}',
+        responseType: ResponseType.json,
+        headers: Headers.fromMap({
+          Headers.contentTypeHeader: <String>[],
+          Headers.contentLengthHeader: <String>[],
+        }),
+        redactor: redactor,
+        isolateThresholdBytes: threshold,
+        maxBodyBytes: maxBody,
+        jsonCeilingBytes: jsonCeiling,
+      );
+      final emptyPayload = (emptyListResult as NormalizedImmediate).payload;
+      expect(emptyPayload.status, BoyaBodyStatus.captured);
+      expect(emptyPayload.contentType, isNull);
+    });
+
+    test('redacts and caps errorReason when toJson throws sensitive error', () {
+      final leaking = _SecretThrowingToJson(
+        'bad token=super-secret-value ${'z' * 40000}',
+      );
+      final result = BoyaDioNormalizer.normalizeRequestBody(
+        RequestOptions(path: '/leak', data: leaking),
+        redactor: redactor,
+        isolateThresholdBytes: threshold,
+        maxBodyBytes: maxBody,
+        jsonCeilingBytes: jsonCeiling,
+        maxErrorReasonBytes: BoyaConstants.maxNonHttpTextBytes,
+      );
+      final payload = (result as NormalizedImmediate).payload;
+      expect(payload.status, BoyaBodyStatus.failed);
+      expect(payload.errorReason, isNotNull);
+      expect(payload.errorReason, isNot(contains('super-secret-value')));
+      expect(payload.errorReason, contains(BoyaConstants.redactedValue));
+      expect(
+        utf8ByteLength(payload.errorReason!),
+        lessThanOrEqualTo(BoyaConstants.maxNonHttpTextBytes),
+      );
+    });
+
+    test(
+        'large FormData defers redaction without invoking valueTransform twice',
+        () {
+      var transformCalls = 0;
+      final countingRedactor = BoyaRedactor(
+        BoyaRedactionConfig(
+          valueTransform: (key, value) {
+            transformCalls++;
+            return 'masked:$value';
+          },
+        ),
+      );
+      final largeForm = FormData()
+        ..fields.addAll([
+          const MapEntry('password', 'raw-pass'),
+          MapEntry('blob', 'a' * (threshold + 1024)),
+        ]);
+
+      final result = BoyaDioNormalizer.normalizeRequestBody(
+        RequestOptions(
+          path: '/big-form-once',
+          data: largeForm,
+          contentType: Headers.multipartFormDataContentType,
+        ),
+        redactor: countingRedactor,
+        isolateThresholdBytes: threshold,
+        maxBodyBytes: maxBody,
+        jsonCeilingBytes: jsonCeiling,
+      );
+
+      expect(result, isA<NormalizedPendingCompute>());
+      expect(transformCalls, 0);
+      final pending = result as NormalizedPendingCompute;
+      final processed = countingRedactor.redactBody(
+        pending.sendableData,
+        contentType: pending.contentType,
+        maxBodyBytes: maxBody,
+        jsonCeilingBytes: jsonCeiling,
+      );
+      expect(transformCalls, 1);
+      final fields = (processed.data as Map<String, dynamic>)['fields']
+          as Map<String, dynamic>;
+      expect(fields['password'], 'masked:raw-pass');
+    });
   });
+}
+
+class _SecretThrowingToJson {
+  _SecretThrowingToJson(this.message);
+
+  final String message;
+
+  Map<String, dynamic> toJson() => throw FormatException(message);
 }
