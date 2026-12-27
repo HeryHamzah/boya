@@ -8,8 +8,8 @@ Dokumen ini adalah panduan desain antarmuka untuk **Boya** (`boya_flutter`). Tuj
 
 1. **High Information Density (Compact First):** Developer perlu memindai puluhan event dalam satu layar. Gunakan *padding* ringkas (`8px`–`12px`), tinggi baris kompak, dan hindari *elevated card* besar yang boros tempat.
 2. **Scannability over Decoration:** Gunakan warna semantik, tipografi *monospace* untuk data teknis, dan *badge* status yang kontras agar anomali (error 500, crash, request lambat) langsung terlihat dalam 1 detik.
-3. **Material 3 Adaptive (Dark-First):** Mendukung tema **Dark Mode** dan **Light Mode** secara penuh mengikuti sistem atau konfigurasi `BoyaTheme`, dengan optimasi keterbacaan tinggi pada Dark Mode.
-4. **Zero Host-App Pollution:** UI Boya berjalan di dalam `Overlay` dan `Navigator` terisolasi agar tidak memengaruhi tema, *route stack*, maupun performa aplikasi host.
+3. **Material 3 Adaptive (Dark-First):** Mendukung tema **Dark Mode** dan **Light Mode** secara penuh. Default Inspector mengikuti `Theme.of(context).brightness` aplikasi host dengan token warna `BoyaTheme.dark()` / `BoyaTheme.light()` tersendiri (dapat di-override via `themeMode`), dengan optimasi keterbacaan tinggi pada Dark Mode.
+4. **Zero Host-App Pollution:** UI Boya berjalan di dalam `Stack` tetap dengan `Navigator`, `ScaffoldMessenger`, dan `FocusScope` terisolasi (`IgnorePointer` & `ExcludeSemantics` pada `child` host saat Inspector terbuka) agar tidak memengaruhi tema, *route stack*, interaksi, maupun performa aplikasi host.
 
 ---
 
@@ -52,8 +52,9 @@ Dokumen ini adalah panduan desain antarmuka untuk **Boya** (`boya_flutter`). Tuj
 * **Interaksi:**
   * *Drag & Drop:* Bebas digeser ke seluruh layar dengan *snap-to-edge* otomatis ke sisi kiri atau kanan terdekat saat dilepas.
   * *Safe Area:* Selalu menghormati `MediaQuery.padding` (notch, status bar, home indicator).
-  * *Tap:* Membuka layar Inspector di dalam *dedicated `Navigator`*.
+  * *Tap:* Membuka layar Inspector di dalam *dedicated `Navigator`* (bubble disembunyikan otomatis selama Inspector terbuka agar tidak menutupi *top bar*).
 * **Indikator Notifikasi:** Tampilkan *mini badge* merah di sudut kanan atas bubble jika terdapat `ErrorBoyaEvent` atau HTTP `5xx` yang belum dilihat.
+* **Keyboard & Insets:** `MediaQuery` host (`padding` dan `viewInsets`) diteruskan ke *dedicated `Navigator`* agar search bar tidak tertutup keyboard.
 
 ### 3.2. Layar Unified Timeline (Beranda Inspector)
 
@@ -79,9 +80,10 @@ Struktur layout dari atas ke bawah:
   * URL lengkap dalam teks *selectable monospace* (maksimal 2 baris, tap untuk expand/copy).
 * **Quick Action Bar:**
   * Tombol kompak: **Copy cURL**, **Copy URL**, **Share**.
+  * Perilaku **Copy cURL** (selalu dari event teredaksi): jika `requestBody` berstatus `pending`, `skippedBinary`, atau `failed`, **jangan** sertakan flag `-d` palsu (sisipkan komentar `# NOTE: ...` dan tampilkan snackbar peringatan untuk `pending`); jika `isTruncated == true`, sisipkan komentar `# WARNING: ...` di atas perintah sebelum potongan body.
 * **Tab Bar (3 Tab):**
   1. **`Overview`:** Metadata lengkap (URL, Method, Status, Waktu mulai/selesai, Durasi, Ukuran Request/Response, Error Message jika gagal).
-  2. **`Request`:** Bagian lipat (*collapsible*) untuk *Query Parameters*, *Headers* (dengan highlight `[REDACTED]` berwarna abu-abu miring), dan *Body*.
+  2. **`Request`:** Bagian lipat (*collapsible*) untuk *Query Parameters* (diturunkan dari `url.queryParametersAll` dengan nilai `[REDACTED]` sudah di-decode agar tidak tampil `%5BREDACTED%5D`), *Headers* (dengan highlight `[REDACTED]` berwarna abu-abu miring), dan *Body*.
   3. **`Response`:** Bagian lipat untuk *Headers* dan *Body*.
 
 ### 3.4. Collapsible JSON Tree Viewer (`BoyaJsonViewer`)
@@ -95,15 +97,17 @@ Struktur layout dari atas ke bawah:
 * **Interaksi:**
   * Tap pada node Object `{...}` atau Array `[...]` untuk *expand/collapse* dengan indikator jumlah properti/item (misal `{ 12 keys }`, `[ 25 items ]`).
   * *Long-press* atau ikon copy kecil pada node untuk menyalin nilai node tersebut ke clipboard.
-* **Edge Case Banners:**
-  * Jika `isTruncated == true`: Tampilkan *warning banner* kuning di atas body: *"Payload terpotong (menampilkan 1 MB dari total X MB)"*.
-  * Jika `isSkippedBinary == true`: Tampilkan placeholder informatif dengan tipe MIME dan ukuran konten tanpa merender data biner mentah.
+* **Edge Case Banners (`BoyaBodyStatus`):**
+  * Jika `status == pending`: Tampilkan indikator progres ringkas *"Redacting payload..."* (tidak menampilkan *"No body"*).
+  * Jika `status == failed`: Tampilkan banner error ringkas beserta alasan kegagalan normalisasi/pemrosesan tanpa crash.
+  * Jika `isTruncated == true`: Tampilkan *warning banner* kuning di atas body: *"Payload terpotong (menampilkan 1 MiB dari total X MiB)"*.
+  * Jika `status == skippedBinary`: Tampilkan placeholder informatif dengan tipe MIME dan ukuran `Content-Length` (jika tersedia) tanpa merender data biner mentah. (*Image preview* opt-in untuk `image/*` dijadwalkan pada `v0.2.0`.)
 
 ### 3.5. Layar Detail Non-HTTP
 
 * **Error / Crash Detail:** Ringkasan pesan error di bagian atas, tag sumber (`FlutterError`, `PlatformDispatcher`, `Manual`), diikuti blok *Stack Trace* dalam `SelectionArea` monospace dengan scroll horizontal/vertikal dan tombol **Copy Stack Trace**.
 * **State Detail (BLoC / Riverpod):** Menampilkan nama Target (`AuthBloc`), nama Event pemicu (jika ada), serta dua blok bertumpuk (atau berdampingan di layar lebar) untuk **Previous State** dan **Next State**.
-* **Route Detail:** Menampilkan aksi (`PUSH`, `POP`, `REPLACE`), transisi visual `PreviousRoute → CurrentRoute`, serta *arguments* jika tersedia.
+* **Route Detail:** Menampilkan aksi (`PUSH`, `POP`, `REPLACE`, `REMOVE`), badge `routeType` (`PAGE`, `POPUP`, `OTHER`), `navigatorScope` (jika diisi, misalnya pada `StatefulShellBranch`), transisi visual `PreviousRoute → CurrentRoute`, serta *arguments* teredaksi (batas `32 KiB`) jika tersedia.
 
 ---
 
@@ -121,4 +125,4 @@ Struktur layout dari atas ke bawah:
 * **Throttling Stream:** Pembaruan daftar pada Unified Timeline wajib di-*throttle* (`~100ms`) agar ledakan event tidak menyebabkan *jank*.
 * **Lazy Rendering:** Seluruh daftar event dan node JSON yang panjang wajib menggunakan *lazy builder* (`ListView.builder` / `SliverList`) — dilarang merender ratusan node JSON sekaligus di dalam `Column` biasa.
 * **Selectable Text:** Seluruh data teknis (URL, Headers, Raw Body, Stack Trace) wajib dibungkus `SelectionArea` agar developer dapat menyalin teks sebagian dengan mudah di Mobile maupun Desktop/Web.
-* **Isolate Parsing:** Parsing string JSON ke struktur tree untuk `BoyaJsonViewer` pada payload > 50 KB wajib melalui `BoyaCompute` (`Isolate.run` dengan *fallback* aman untuk `kIsWeb`).
+* **Isolate Parsing:** Parsing/redaksi string JSON ke struktur tree untuk `BoyaJsonViewer` pada payload `> 50 KiB` wajib melalui `BoyaCompute` (`boya_core`, menggunakan *conditional import* `if (dart.library.isolate)` — `Isolate.run` di Mobile/Desktop dan *cooperative yield* + chunked async di Web/Wasm).

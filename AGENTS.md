@@ -40,16 +40,19 @@ Sebelum menulis kode, **wajib baca** dokumen referensi berikut sesuai konteks ta
 ### 2.2. Keamanan, Memori & Performa
 
 * **Release-Mode Inertness:** Saat `enabled: false`, sistem wajib menggunakan `NoOpBoyaController`. Seluruh method harus langsung *short-circuit* (`return`) tanpa mengalokasikan objek payload atau menjalankan redaksi.
-* **Pre-Storage Redaction:** `BoyaRedactor` wajib dieksekusi **sebelum** event masuk ke `BoyaStorage`. Data sensitif mentah (`Authorization`, `Cookie`, `password`, `token`, dll.) tidak boleh pernah tersimpan di memori.
-* **Memory Bounded:**
-  * `InMemoryRingBufferStorage` wajib berjalan dengan kapasitas tetap (default `500`) dan kompleksitas penulisan/update $O(1)$.
-  * `BoyaPayload` wajib membatasi *capture* body (default `1 MiB`) dengan flag `isTruncated = true` dan melakukan *bypass* untuk konten biner/stream (`application/octet-stream`, `video/*`, `audio/*`, `text/event-stream`).
-* **Isolate dengan Web Fallback:** Parsing JSON besar (> 50 KB), pencarian *full-text*, dan generasi cURL/HAR wajib dijalankan via utilitas `BoyaCompute` menggunakan `Isolate.run`. Wajib menyertakan guard `kIsWeb` untuk *fallback* ke *chunked async* di Flutter Web.
+* **Pre-Storage Redaction:** `BoyaRedactor` wajib dieksekusi **sebelum** payload masuk ke `BoyaStorage`. Gunakan *normalized exact match* (lowercase, strip `-`/`_`) untuk headers (`List<String>` → `['[REDACTED]']`), URL *userinfo* & query params, nested JSON keys, `FormData.fields`, `LogBoyaEvent.metadata`, dan `RouteBoyaEvent.arguments` (jika `Map`). Payload JSON valid `≤ 5 MiB` diredaksi dulu baru di-truncate ke `1 MiB`; di atas `5 MiB`, gagal parse, atau teks non-HTTP (`32 KiB`) gunakan fallback regex linear/anti-ReDoS (termasuk unquoted `key: value` untuk `toString()` Dart/Freezed/Equatable). Wajib menyertakan cycle guard (`Set.identity()`) dan `maxDepth = 20`.
+* **Memory Bounded & Storage Lifecycle:**
+  * `InMemoryRingBufferStorage` memakai `LinkedHashMap` (pure Dart, $O(1)$) dengan batas hybrid `maxCapacity = 500` **dan** `maxTotalBytes = 16 MiB` (hitung delta saat `update`/`updateWith`, proteksi target `id` dari *self-eviction* agar minimal 1 event boleh melebihi budget).
+  * `BoyaStorage` bersifat sinkron (single-isolate MVP), `getAll()` mengembalikan snapshot *unmodifiable* oldest-first, `updates` memakai `StreamController.broadcast(sync: false)`, dan menyediakan `updateWith(...)` atomik serta `dispose()` aman (pasca-dispose: `add`/`clear` no-op, `update`/`updateWith` return `false`).
+  * `BoyaPayload` memakai `enum BoyaBodyStatus { pending, captured, skippedBinary, failed }` (`null` = satu-satunya representasi *tanpa body*), batas `1 MiB` (`1024 * 1024`) **terpisah** untuk request & response pada boundary UTF-8 valid, dan bypass ketat untuk `ResponseType.stream`, `Stream<List<int>>`, serta tipe biner (`application/octet-stream`, `video/*`, `audio/*`, `image/*`, `application/pdf`, `application/zip`, `font/*`, `text/event-stream`). `FormData` hanya dicapture metadatanya; *image preview* ditunda ke `v0.2.0` (`captureImages`).
+* **Pure Dart `BoyaCompute` (Web/Wasm Safe):** Parsing/redaksi JSON besar (`> 50 KiB`), pencarian *full-text*, dan generasi cURL/HAR dijalankan via `BoyaCompute` di `boya_core`. **DILARANG** memakai `kIsWeb` di `boya_core`; gunakan *conditional import* `if (dart.library.isolate)` (`Isolate.run` vs fallback *cooperative yield* + chunked async untuk Web/Wasm).
+* **Race Safety di `boya_dio`:** Setiap `onRequest` menghasilkan `eventId` baru (tidak me-reuse `_boya_id` saat retry), `options.extra` hanya berisi primitif (`'_boya_id'`), dan `Expando<Stopwatch>` dikunci langsung pada objek `RequestOptions`. Untuk body `> 50 KiB` di `onRequest` maupun `onResponse`/`onError`, simpan shell `BoyaBodyStatus.pending` secara sinkron lebih dulu (mengunci `sequenceNumber`/`timestampUtc` dan `statusCode`/`durationMs`/`headers`), lalu patch hanya field body terkait lewat `updateWith` setelah `BoyaCompute` selesai. Normalisasi objek custom ber-`toJson()` sebelum dikirim ke `Isolate.run`.
 
 ### 2.3. Integrasi UI & Navigasi (`boya_flutter`)
 
-* **Overlay via `MaterialApp.builder`:** `BoyaOverlay` tidak boleh memaksa pengguna menyerahkan `navigatorKey`.
-* **Isolated Navigator:** Layar Inspector wajib dibuka di dalam *dedicated `Navigator` / `OverlayEntry`* terpisah agar tidak mengganggu *route stack* aplikasi host dan tidak tercatat oleh `BoyaRouteObserver`.
+* **Overlay via `MaterialApp.builder`:** `BoyaOverlay` tidak boleh memaksa pengguna menyerahkan `navigatorKey`. Saat `!controller.isEnabled`, langsung `return child`. Saat aktif, gunakan `Stack` dengan slot `child` tetap (tidak pernah di-reparent), sembunyikan bubble saat Inspector terbuka, teruskan `MediaQuery` (`padding` & `viewInsets`), dan blokir gestur/semantik host (`IgnorePointer`/`ExcludeSemantics`).
+* **Isolated Navigator & Back Handling:** Layar Inspector wajib dibuka di dalam *dedicated `Navigator`* yang dibungkus `ScaffoldMessenger` + `Theme` (`BoyaTheme` mengikuti brightness host, dapat di-override) + `FocusScope`. Daftarkan `WidgetsBindingObserver` sekali di `BoyaOverlayState.initState` (sebelum subtree `Router` mount) untuk menangkap Back sistem bersama `go_router` + `StatefulShellRoute`.
+* **Route Observer & Error Handler:** Pasang satu instance `BoyaRouteObserver` terpisah per `Navigator` (`GoRouter`, `ShellRoute`, `StatefulShellBranch`) dengan `navigatorScope` & `trackPopupRoutes`. `BoyaErrorHandler.install(controller)` harus idempoten dan `detach()` wajib mengecek `identical` sebelum memulihkan handler lama (jika sudah dibungkus SDK lain, ubah wrapper menjadi *pass-through*).
 * **UI Throttling:** Stream pembaruan UI pada *Unified Timeline* wajib di-*throttle/debounce* (\~100ms) agar ledakan event tidak memicu *frame drop*.
 
 ---
@@ -64,9 +67,9 @@ Untuk setiap fitur baru di `boya_core`, `boya_dio`, dan `boya_bloc`, wajib mengi
 
 **Target Coverage Minimum:**
 
-* `boya_core`: **≥ 85%** (wajib menguji overflow `RingBuffer`, nested JSON `BoyaRedactor`, truncation & binary bypass `BoyaPayload`, serta `NoOpBoyaController`).
-* `boya_dio` & `boya_bloc`: Wajib menggunakan *mock adapter* (`HttpClientAdapter`) dan `Bloc`/`Cubit` tiruan.
-* `boya_flutter`: Wajib menyertakan *widget test* untuk `BoyaOverlay`, filter `UnifiedTimeline`, dan rendering `JsonTreeViewer`.
+* `boya_core`: **≥ 85%** (wajib menguji overflow & delta `maxTotalBytes` + `protectedId`, keamanan `dispose()`, nested JSON/query/userinfo/`Route.arguments` `BoyaRedactor`, anti-ReDoS Dart `toString()` regex, `5 MiB` ceiling, truncation UTF-8 & binary bypass `BoyaPayload`, `BoyaCompute`, serta `NoOpBoyaController` / `Boya.reset()`).
+* `boya_dio` & `boya_bloc`: Wajib menggunakan *mock adapter* (`HttpClientAdapter`) dan `Bloc`/`Cubit` tiruan (termasuk race safety shell `pending` `onRequest`/`onResponse`/`onError` `> 50 KiB`, normalisasi `toJson()`, retry `eventId` baru, `Expando<Stopwatch>`, serta bypass stream/binary).
+* `boya_flutter`: Wajib menyertakan *widget/integration test* untuk `BoyaOverlay` (termasuk Back button bersama `go_router` + `StatefulShellRoute`), `BoyaRouteObserver`, `BoyaErrorHandler` (idempoten & safe `detach()`), filter `UnifiedTimeline`, `Copy as cURL`, dan rendering `JsonTreeViewer`.
 
 ---
 

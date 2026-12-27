@@ -40,7 +40,7 @@ Saat ini, tim pengembang Flutter menghadapi tiga kendala utama saat melakukan *d
 Untuk mencegah *dependency bloat*, Boya dirancang sebagai ekosistem modular dalam satu monorepo (dikelola dengan Melos):
 
 * **`boya_core`**: Engine penyimpanan log (*Ring Buffer*), sistem *auto-redaction*, kontrak *interface* adapter, dan *event stream*. *Zero third-party dependencies*.
-* **`boya_flutter`**: UI In-App Inspector (Floating Bubble, Shake Detector, Unified Timeline, JSON Tree Viewer, Route Observer bawaan).
+* **`boya_flutter`**: UI In-App Inspector (Floating Bubble, Unified Timeline, JSON Tree Viewer, Route Observer bawaan). *(Shake Detector dipisah ke paket `boya_shake` di Fase 2 / `v0.2.0`.)*
 * **`boya_dio`**: Adapter *interceptor* khusus untuk `Dio`.
 * **`boya_http`**: Adapter *client wrapper* khusus untuk package `http`.
 * **`boya_bloc`**: Adapter `BlocObserver` untuk BLoC dan Cubit.
@@ -59,7 +59,7 @@ Untuk mencegah *dependency bloat*, Boya dirancang sebagai ekosistem modular dala
 ### 5.2. Advanced HTTP Inspector (Setara `alice`)
 
 * **Inspeksi Detail:** Menampilkan *Method*, *URL*, *Status Code*, *Duration*, *Payload Size*, *Request/Response Headers*, *Query Parameters*, dan *Body*.
-* **Smart Body Viewer:** *Collapsible JSON/XML Tree Viewer* dengan *syntax highlighting*, *image preview* untuk response gambar, serta *raw text fallback*.
+* **Smart Body Viewer:** *Collapsible JSON/XML Tree Viewer* dengan *syntax highlighting* dan *raw text fallback*. (*Image preview* opt-in via `captureImages` dijadwalkan pada Fase 2 / `v0.2.0`.)
 * **Aksi Developer:**
   * **Copy as cURL:** Menghasilkan perintah `cURL` siap eksekusi di terminal.
   * **Request Replay:** Mengirim ulang request langsung dari UI inspector.
@@ -69,7 +69,7 @@ Untuk mencegah *dependency bloat*, Boya dirancang sebagai ekosistem modular dala
 ### 5.3. Unified Logger & Observers (Setara `talker`)
 
 * **Crash & Exception Catcher:** Menangkap `FlutterError.onError`, `PlatformDispatcher.instance.onError`, dan blok `try-catch` manual lengkap dengan *stack trace* yang mudah disalin.
-* **Navigation / Route Observer:** Mencatat perpindahan halaman (`push`, `pop`, `replace`, `remove`) beserta nama rute dan argumen/parameter. Mendukung `Navigator` standar dan `go_router`.
+* **Navigation / Route Observer:** Mencatat perpindahan halaman (`push`, `pop`, `replace`, `remove`) beserta tipe rute (`page`, `popup`, `other`), nama rute, `navigatorScope` opsional, dan argumen/parameter (teredaksi). Mendukung `Navigator` standar dan `go_router` (termasuk `ShellRoute`/`StatefulShellBranch` dengan satu instance observer per `Navigator`).
 * **State Management Observer:**
   * **BLoC/Cubit:** Mencatat `onCreate`, `onEvent`, `onChange`/`onTransition`, dan `onError` beserta perbandingan (*diff*) state sebelum dan sesudah.
   * **Riverpod:** Mencatat `didAddProvider`, `didUpdateProvider`, `didDisposeProvider`, dan `providerDidFail`.
@@ -77,7 +77,7 @@ Untuk mencegah *dependency bloat*, Boya dirancang sebagai ekosistem modular dala
 
 ### 5.4. In-App UI, Trigger & QA Sharing
 
-* **Multi-Trigger:** Dapat dibuka melalui *Floating Draggable Bubble*, gestur *Shake Device*, atau pemanggilan manual (misalnya tombol tersembunyi di menu Settings).
+* **Multi-Trigger:** Dapat dibuka melalui *Floating Draggable Bubble*, pemanggilan manual (`BoyaOverlay.open(context)` / `BoyaOverlayController`), dan — pada Fase 2 (`v0.2.0`, paket terpisah `boya_shake`) — gestur *Shake Device*.
 * **One-Tap Bug Report Bundle:** Satu tombol untuk membungkus ringkasan sesi (Info Device/OS/App Version + 50 *event* terakhir + detail Crash/HTTP) ke format Markdown/JSON dan membagikannya lewat *Share Sheet* OS.
 
 ---
@@ -86,9 +86,9 @@ Untuk mencegah *dependency bloat*, Boya dirancang sebagai ekosistem modular dala
 
 | Aspek | Target Spesifikasi |
 | :--- | :--- |
-| **Performa & UI Thread** | Parsing JSON berukuran besar (> 100 KB) dan *formatting* dijalankan di **Isolate** agar tidak mengganggu UI thread (tetap 60/120 FPS). |
-| **Manajemen Memori** | Menggunakan **Ring Buffer** dengan batas kapasitas yang dapat dikonfigurasi (default: maks 500 *event* atau batas body 1 MB per request) untuk mencegah *Out of Memory (OOM)*. |
-| **Keamanan & Privasi** | *Auto-redaction* bawaan untuk header/field sensitif (`Authorization`, `Cookie`, `password`, `token`, `api-key`) dengan dukungan kustomisasi berbasis Regex. |
+| **Performa & UI Thread** | Parsing/redaksi JSON berukuran besar (`> 50 KiB`) dan *formatting* dijalankan via `BoyaCompute` (`Isolate.run` via *conditional import* `if (dart.library.isolate)` di `boya_core` agar 100% pure Dart & aman untuk Web/Wasm; di browser memakai *cooperative yield* + chunked async karena `jsonDecode` Dart bersifat sinkron). |
+| **Manajemen Memori** | Menggunakan FIFO *Ring Buffer* dengan batas hybrid (default: `500` event **dan** `maxTotalBytes = 16 MiB`, batas body `1 MiB` terpisah untuk request & response pada boundary UTF-8 valid, serta batas `32 KiB` per field teks non-HTTP) untuk mencegah *Out of Memory (OOM)*. |
+| **Keamanan & Privasi** | *Auto-redaction* *pre-storage* dengan *normalized exact match* untuk header/query/JSON/metadata/`Route.arguments` (`Map`) (`authorization`, `cookie`, `set-cookie`, `x-api-key`, `api-key`, `proxy-authorization`, `password`, `token`, `access-token`, `refresh-token`, `id-token`, `secret`, `client-secret`, `credit-card`, `card-number`, `cvv`, `ssn`), URL *userinfo*, serta fallback regex anti-ReDoS (termasuk format `toString()` Dart/Freezed/Equatable) dan dukungan kustomisasi `BoyaRedactionConfig`. |
 | **Release-Mode Inertness** | Flag `enabled: kDebugMode` (default) menjadikan seluruh *interceptor* dan *observer* bersifat *no-op* di mode release sehingga aman dari kebocoran data dan minim *overhead*. |
 | **Lintas Platform** | UI responsif (Material 3, Dark & Light Mode) dan berjalan penuh di Android, iOS, macOS, Windows, Linux, serta Web. |
 
@@ -114,8 +114,8 @@ Target integrasi awal untuk developer baru adalah **kurang dari 5 menit** dengan
 
 ### Fase 2 — Ekspansi Ekosistem (`v0.2.0`)
 
-* Rilis adapter tambahan: `boya_http`, `boya_riverpod`, dan dukungan mendalam untuk `go_router`.
-* Fitur: Request Replay, Export HAR, Shake Detector, dan *One-Tap Bug Report Bundle*.
+* Rilis adapter tambahan: `boya_http`, `boya_riverpod`, `boya_shake`, dan dukungan lanjutan `go_router`.
+* Fitur: *Image preview* opt-in (`captureImages`), Request Replay, Export HAR, Shake Detector, dan *One-Tap Bug Report Bundle*.
 
 ### Fase 3 — Polish & Stabilitas (`v1.0.0`)
 
@@ -134,6 +134,6 @@ Target integrasi awal untuk developer baru adalah **kurang dari 5 menit** dengan
 ## 10. Risiko & Mitigasi
 
 * **Risiko:** Payload *streaming* (SSE / download file besar) membuat aplikasi kehabisan memori.\
-  **Mitigasi:** Membatasi buffer inspeksi maksimal 1 MiB dan melewati (*bypass*) inspeksi body untuk tipe konten biner/stream besar tanpa menahan *stream* asli.
+  **Mitigasi:** Membatasi buffer inspeksi maksimal `1 MiB` per body (dan `16 MiB` total memori storage) serta melewati (*bypass*) inspeksi body untuk `ResponseType.stream`, `Stream<List<int>>`, dan tipe konten biner (termasuk `image/*` di MVP `v0.1.0`) tanpa menahan *stream* asli.
 * **Risiko:** Konflik versi dependency antar adapter (`dio`, `bloc`, `riverpod`).\
   **Mitigasi:** Arsitektur monorepo modular dengan *version constraint* yang longgar pada paket adapter dan *CI matrix testing* otomatis di GitHub Actions.
