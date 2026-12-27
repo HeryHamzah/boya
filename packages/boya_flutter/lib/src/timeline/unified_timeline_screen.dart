@@ -5,6 +5,7 @@ import 'package:boya_core/boya_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../detail/event_detail_view.dart';
 import '../theme/boya_theme.dart';
 import 'event_list_tile.dart';
 import 'unified_timeline_controller.dart';
@@ -134,19 +135,7 @@ final class _UnifiedTimelineScreenState extends State<UnifiedTimelineScreen> {
     if (builder != null) {
       return builder(context, event);
     }
-    return Scaffold(
-      appBar: AppBar(
-        toolbarHeight: 48,
-        title: const Text('Event Detail'),
-      ),
-      body: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Text(
-          'Event ${event.id}',
-          style: BoyaTheme.monoStyle(context),
-        ),
-      ),
-    );
+    return EventDetailView(event: event);
   }
 
   @override
