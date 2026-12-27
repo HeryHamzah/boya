@@ -3,6 +3,10 @@ library;
 
 export 'src/compute/boya_compute.dart';
 export 'src/constants.dart';
+export 'src/controller/active_boya_controller.dart';
+export 'src/controller/boya_controller.dart';
+export 'src/controller/boya_singleton.dart';
+export 'src/controller/no_op_boya_controller.dart';
 export 'src/models/boya_config.dart';
 export 'src/models/boya_event.dart';
 export 'src/models/boya_payload.dart';
