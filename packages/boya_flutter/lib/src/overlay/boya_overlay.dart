@@ -4,6 +4,7 @@ import 'package:boya_core/boya_core.dart';
 // ignore: deprecated_member_use, keeps compatibility with flutter: '>=3.27.0'.
 import 'package:flutter/material.dart';
 
+import '../timeline/unified_timeline_screen.dart';
 import 'boya_floating_bubble.dart';
 import 'boya_inspector_shell.dart';
 import 'boya_overlay_controller.dart';
@@ -230,7 +231,8 @@ final class _BoyaOverlayState extends State<BoyaOverlay>
                   hostBrightness: hostBrightness,
                   hostMediaQuery: hostMediaQuery,
                   inspectorBuilder: widget.inspectorBuilder ??
-                      (context) => _DefaultInspectorPlaceholder(
+                      (context) => UnifiedTimelineScreen(
+                            controller: _controller,
                             onClose: _overlayController.close,
                           ),
                 ),
@@ -253,30 +255,4 @@ final class _BoyaOverlayScope extends InheritedWidget {
   @override
   bool updateShouldNotify(covariant _BoyaOverlayScope oldWidget) =>
       !identical(controller, oldWidget.controller);
-}
-
-final class _DefaultInspectorPlaceholder extends StatelessWidget {
-  const _DefaultInspectorPlaceholder({required this.onClose});
-
-  final VoidCallback onClose;
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        toolbarHeight: 48,
-        title: const Text('Boya'),
-        actions: <Widget>[
-          IconButton(
-            tooltip: 'Close Inspector',
-            onPressed: onClose,
-            icon: const Icon(Icons.close),
-          ),
-        ],
-      ),
-      body: const Center(
-        child: Text('Boya Inspector'),
-      ),
-    );
-  }
 }

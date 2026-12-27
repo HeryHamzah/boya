@@ -6,3 +6,5 @@ export 'src/observers/boya_route_observer.dart' show BoyaRouteObserver;
 export 'src/overlay/boya_overlay.dart' show BoyaOverlay;
 export 'src/overlay/boya_overlay_controller.dart' show BoyaOverlayController;
 export 'src/theme/boya_theme.dart' show BoyaColors, BoyaTheme;
+export 'src/timeline/unified_timeline_controller.dart' show BoyaTimelineFilter;
+export 'src/timeline/unified_timeline_screen.dart' show UnifiedTimelineScreen;
