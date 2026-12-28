@@ -1,0 +1,24 @@
+name: boya_dio
+description: Dio interceptor adapter for Boya capturing HTTP events with binary bypass, race-safe pending payloads, and pre-storage redaction.
+version: 0.1.0
+resolution: workspace
+repository: https://github.com/HeryHamzah/boya
+issue_tracker: https://github.com/HeryHamzah/boya/issues
+homepage: https://github.com/HeryHamzah/boya/tree/main/packages/boya_dio
+topics:
+  - dio
+  - http-inspector
+  - interceptor
+  - debugging
+  - logging
+
+environment:
+  sdk: ^3.6.0
+
+dependencies:
+  boya_core: ^0.1.0
+  dio: ^5.11.1
+
+dev_dependencies:
+  lints: ^5.1.1
+  test: ^1.25.8

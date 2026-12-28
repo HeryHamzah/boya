@@ -1,0 +1,28 @@
+name: boya_workspace
+publish_to: none
+
+environment:
+  sdk: ^3.9.0
+
+workspace:
+  - packages/boya_core
+  - packages/boya_dio
+  - packages/boya_bloc
+  - packages/boya_flutter
+  - examples/boya_example
+
+dev_dependencies:
+  lints: ^5.1.1
+  melos: ^8.11.1
+
+melos:
+  scripts:
+    format:check:
+      description: Check Dart formatting across the entire workspace.
+      run: dart format --output=none --set-exit-if-changed .
+    analyze:
+      description: Run strict static analysis with fatal infos across the workspace.
+      run: dart analyze --fatal-infos .
+    test:
+      description: Run unit and widget tests for all Dart and Flutter packages.
+      run: melos exec --no-flutter --dir-exists=test --fail-fast -- dart test && melos exec --flutter --dir-exists=test --fail-fast -- flutter test

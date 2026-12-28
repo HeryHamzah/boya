@@ -1,0 +1,28 @@
+name: boya_example
+description: Integrated example Flutter app demonstrating Boya with Dio, BLoC, and GoRouter.
+version: 0.1.0
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.6.0
+  flutter: '>=3.27.0'
+
+dependencies:
+  boya_bloc: ^0.1.0
+  boya_core: ^0.1.0
+  boya_dio: ^0.1.0
+  boya_flutter: ^0.1.0
+  dio: ^5.11.1
+  flutter:
+    sdk: flutter
+  flutter_bloc: ^9.1.2
+  go_router: ^16.1.0
+
+dev_dependencies:
+  flutter_lints: ^5.0.0
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true
