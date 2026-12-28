@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart';
 
 /// Idempotent installer capturing Flutter framework and platform errors.
 ///
-/// Chains prior [FlutterError.onError] and [PlatformDispatcher.instance.onError]
+/// Chains prior [FlutterError.onError] and `PlatformDispatcher.instance.onError`
 /// handlers so crash-reporting SDKs continue working. When [detach] runs after
 /// another SDK has wrapped Boya's handlers, Boya leaves the outer chain intact
 /// and converts its own wrapper into a pass-through.
@@ -49,7 +49,7 @@ abstract final class BoyaErrorHandler {
   /// Stops recording errors and restores previous handlers when still outer.
   ///
   /// If another SDK has wrapped [FlutterError.onError] or
-  /// [PlatformDispatcher.instance.onError] after [install], that wrapper is
+  /// `PlatformDispatcher.instance.onError` after [install], that wrapper is
   /// preserved and Boya's inner wrapper becomes a pass-through until [install]
   /// is called again.
   static void detach() {

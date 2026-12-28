@@ -1,7 +1,10 @@
 import 'package:flutter/foundation.dart';
 
-/// Controls the open/closed visibility and unread error badge of BoyaOverlay.
+/// Controls the open/closed visibility and unread error badge of `BoyaOverlay`.
 final class BoyaOverlayController extends ChangeNotifier {
+  /// Creates a [BoyaOverlayController] starting closed with no unread errors.
+  BoyaOverlayController();
+
   bool _isOpen = false;
   bool _hasUnreadErrors = false;
 

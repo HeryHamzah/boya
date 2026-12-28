@@ -29,7 +29,7 @@ final class BoyaExampleApp extends StatelessWidget {
       ],
       builder: (context, child) => BoyaOverlay(
         controller: controller,
-        child: child!,
+        child: child ?? const SizedBox.shrink(),
       ),
       home: Scaffold(
         appBar: AppBar(title: const Text('Boya Flutter Example')),
