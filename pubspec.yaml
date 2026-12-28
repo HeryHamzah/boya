@@ -25,4 +25,4 @@ melos:
       run: dart analyze --fatal-infos .
     test:
       description: Run unit and widget tests for all Dart and Flutter packages.
-      run: melos exec --no-flutter --dir-exists=test --fail-fast -- dart test && melos exec --flutter --dir-exists=test --fail-fast -- flutter test
+      run: dart run melos exec --no-flutter --dir-exists=test --fail-fast -- dart test && dart run melos exec --flutter --dir-exists=test --fail-fast -- flutter test
